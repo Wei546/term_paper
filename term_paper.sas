@@ -1,7 +1,6 @@
 /*proc contents data=sashelp.class varnum;*/
 /*run;*/
 
-/*測試*/
 /* 分別連結老師提供的兩個資料夾 */
 libname health02 "C:\Users\SASUser\Downloads\Health-02" access=readonly;
 libname health07 "C:\Users\SASUser\Downloads\Health-07" access=readonly;
