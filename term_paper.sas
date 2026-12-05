@@ -73,7 +73,7 @@ data work.dx_screen;
 
     keep cancer157 dm250 dm249;
 run;
-
+/*9*/
 /*初步盤點兩種診斷紀錄*/
 /* 加總各診斷類別的申報紀錄筆數 */
 proc sql;
@@ -84,6 +84,7 @@ proc sql;
     from work.dx_screen;
 quit;
 
+/*10*/
 /*合併同次住院，產生 2×2 表*/
 /* 為每筆申報標記診斷，並保留同次住院的分組欄位 */
 data work.dx_claim_flags;
@@ -121,7 +122,7 @@ proc freq data=work.stay_dx;
     tables cancer157 * dm250 / nocol nopercent;
 run;
 
-
+/*11*/
 /*確認 34 個胰臟癌住院組對應幾位病人*/
 proc sql;
     /* 每個住院組留一列，保留病人 ID */
@@ -149,7 +150,7 @@ proc sql;
                label='有兩次以上胰臟癌住院紀錄的人數'
     from work.stay_counts_by_id;
 quit;
-
+/*12*/
 /*2014 年有住院紀錄的人中，有胰臟癌診斷紀錄者，糖尿病診斷紀錄的比例是多少？和未記錄胰臟癌者相比如何？*/
 /* 每位病人只保留一列，彙總當年住院申報的診斷標記 */
 proc sql;
@@ -164,3 +165,55 @@ quit;
 proc freq data=work.patient_dx;
     tables cancer157 * dm250 / nocol nopercent;
 run;
+/*13*/
+/* 核對第 10 步住院鍵值的納入與排除筆數 */
+proc sql;
+    select count(*) as n_raw label='原始申報筆數',
+           sum(cmiss(ID, HOSP_ID, IN_DATE) > 0)
+               as n_excluded label='鍵值缺漏排除筆數',
+           sum(cmiss(ID, HOSP_ID, IN_DATE) = 0)
+               as n_included label='保留申報筆數'
+    from health02.h_nhi_ipdte103;
+quit;
+
+/*14*/
+/*在 SAS 跑正式的粗關聯分析*/
+/* 比較有無胰臟癌紀錄兩組的糖尿病紀錄 */
+proc freq data=work.patient_dx order=internal;
+    tables cancer157 * dm250 / measures nocol nopercent;
+    exact fisher or;
+run;
+
+/*16*/
+/*區分同次住院與不同次住院的診斷紀錄*/
+proc sql;
+    /* 將同一次住院的申報合併，保留兩種診斷標記 */
+    create table work.stay_dx_detail as
+    select ID, HOSP_ID, IN_DATE,
+           max(cancer157) as cancer157,
+           max(dm250) as dm250
+    from work.dx_claim_flags
+    group by ID, HOSP_ID, IN_DATE;
+
+    /* 按病人彙總，並計算有兩種診斷的住院組數 */
+    create table work.patient_co_dx as
+    select ID,
+           max(cancer157) as ever_cancer,
+           max(dm250) as ever_dm,
+           sum(cancer157 * dm250) as n_both_stays
+    from work.stay_dx_detail
+    group by ID;
+
+    /* 只輸出胰臟癌組的彙總人數 */
+    select count(*) as n_cancer label='有胰臟癌紀錄人數',
+           sum(n_both_stays > 0) as n_same_stay
+               label='曾於同次住院記錄兩種診斷',
+           sum(ever_dm = 1 and n_both_stays = 0) as n_separate_only
+               label='兩種診斷只在不同次住院出現',
+           sum(ever_dm = 0) as n_no_dm
+               label='全年住院檔未見糖尿病紀錄',
+           sum(n_both_stays) as n_both_stays_check
+               label='同次共現住院組數'
+    from work.patient_co_dx
+    where ever_cancer = 1;
+quit;
